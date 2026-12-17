@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -8,7 +9,6 @@ import plotly.express as px
 import streamlit as st
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from sklearn.model_selection import train_test_split
-from tensorflow import keras
 
 
 # =========================================================
@@ -17,7 +17,7 @@ from tensorflow import keras
 
 ROOT = Path(__file__).resolve().parent
 
-MODEL_PATH = ROOT / "model.keras"
+MODEL_PATH = ROOT / "weights.npz"
 PREPROCESSOR_PATH = ROOT / "preprocessor.joblib"
 METRICS_PATH = ROOT / "metrics.json"
 DATA_PATH = ROOT / "healthcare_dataset.csv"
@@ -54,6 +54,12 @@ st.set_page_config(
 # =========================================================
 # 2. OUTIL HTML (évite le bug du "bloc de code")
 # =========================================================
+# Markdown transforme toute ligne indentée de 4 espaces et toute
+# ligne vide en bloc de code / fin de bloc HTML. C'était la cause
+# de l'erreur d'affichage (CSS et en-tête affichés en texte brut,
+# carte de résultat sans style). Cette fonction supprime
+# l'indentation et les lignes vides avant l'envoi.
+
 def html(content: str):
     cleaned = "\n".join(
         line.strip() for line in content.splitlines() if line.strip()
@@ -338,6 +344,29 @@ def load_dataset():
 # 6. CHARGEMENT DU MODELE
 # =========================================================
 
+class NumpyModel:
+    """Réseau dense (ReLU puis softmax) rejoué avec NumPy, sans TensorFlow."""
+
+    def __init__(self, path):
+        data = np.load(path)
+        arrays = [data[k] for k in sorted(data.files, key=lambda s: int(s.split("_")[1]))]
+        if len(arrays) < 2 or len(arrays) % 2:
+            raise ValueError("weights.npz invalide : attendu une liste [W1, b1, W2, b2, ...].")
+        self.layers = list(zip(arrays[0::2], arrays[1::2]))
+        self.n_features = self.layers[0][0].shape[0]
+        self.n_outputs = self.layers[-1][0].shape[1]
+
+    def predict(self, x, verbose=0):
+        a = np.asarray(x, dtype=np.float32)
+        for i, (w, b) in enumerate(self.layers):
+            a = a @ w + b
+            if i < len(self.layers) - 1:
+                a = np.maximum(a, 0.0)
+        a = a - a.max(axis=1, keepdims=True)
+        e = np.exp(a)
+        return e / e.sum(axis=1, keepdims=True)
+
+
 @st.cache_resource(show_spinner="Chargement du réseau de neurones...")
 def load_artifacts():
     required = [MODEL_PATH, PREPROCESSOR_PATH, METRICS_PATH]
@@ -346,7 +375,7 @@ def load_artifacts():
     if missing:
         raise FileNotFoundError("Fichiers manquants : " + ", ".join(missing))
 
-    model = keras.models.load_model(MODEL_PATH, compile=False)
+    model = NumpyModel(MODEL_PATH)
     preprocessor = joblib.load(PREPROCESSOR_PATH)
     metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
 
