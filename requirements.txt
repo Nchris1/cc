@@ -1,10 +1,7 @@
-tensorflow-cpu==2.15.0
-streamlit==1.68.0
-pandas==3.0.6
+streamlit
+plotly
+pandas
+numpy
 scikit-learn==1.9.1
 joblib==1.6.0
-matplotlib==3.11.2
-seaborn==0.13.2
-scipy==1.17.1
-notebook==7.6.5
-plotly==7.2.0
+tensorflow-cpu
